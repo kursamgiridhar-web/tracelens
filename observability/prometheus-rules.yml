@@ -1,0 +1,13 @@
+groups:
+  - name: tracelens-observability-demo
+    interval: 5s
+    rules:
+      - alert: OrdersApiConnectionPoolExhaustion
+        expr: sum(http_server_request_total{service_name="svc:orders-api",outcome="error"}) > 0
+        for: 0s
+        labels:
+          severity: critical
+          service: svc:orders-api
+        annotations:
+          summary: Orders API database connection pool is exhausted
+          description: The live OTLP workload returned one or more database connection failures.

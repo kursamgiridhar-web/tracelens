@@ -1,0 +1,209 @@
+services:
+  api-live:
+    profiles: ["live-demo"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["sh", "-c", "alembic upgrade head && uvicorn backend.main:app --host 0.0.0.0 --port 8000"]
+    environment:
+      APP_ENV: development
+      APP_NAME: TraceLens 2.0 Observability Lab
+      DATABASE_URL: ${LIVE_DATABASE_URL_INTERNAL:-postgresql+psycopg://tracelens:tracelens@postgres:5432/tracelens}
+      AUTH_SECRET: ${LIVE_AUTH_SECRET:?Run python -m backend.observability_setup first}
+      CORS_ORIGINS: http://localhost:5174
+      TELEMETRY_MODE: providers
+      PROMETHEUS_URL: http://prometheus:9090
+      TEMPO_URL: http://tempo:3200
+      LOKI_URL: http://loki:3100
+      GRAFANA_URL: http://localhost:3000
+      GRAFANA_DASHBOARD_UID: tracelens-live
+      OTLP_INGEST_TOKEN: ${TRACELENS_OTLP_TOKEN:?Run python -m backend.observability_setup first}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_BASE_URL: ${GROQ_BASE_URL:-https://api.groq.com/openai/v1}
+      HINDSIGHT_API_KEY: ${HINDSIGHT_API_KEY:-}
+      HINDSIGHT_BASE_URL: ${HINDSIGHT_BASE_URL:-https://api.hindsight.ai}
+    ports:
+      - "8001:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      prometheus:
+        condition: service_started
+      loki:
+        condition: service_started
+      tempo:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/ready')"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+    restart: unless-stopped
+
+  worker-live:
+    profiles: ["live-demo"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["python", "-m", "backend.worker"]
+    environment:
+      APP_ENV: development
+      DATABASE_URL: ${LIVE_DATABASE_URL_INTERNAL:-postgresql+psycopg://tracelens:tracelens@postgres:5432/tracelens}
+      AUTH_SECRET: ${LIVE_AUTH_SECRET:?Run python -m backend.observability_setup first}
+      TELEMETRY_MODE: providers
+      PROMETHEUS_URL: http://prometheus:9090
+      TEMPO_URL: http://tempo:3200
+      LOKI_URL: http://loki:3100
+      GRAFANA_URL: http://localhost:3000
+      GRAFANA_DASHBOARD_UID: tracelens-live
+      OTLP_INGEST_TOKEN: ${TRACELENS_OTLP_TOKEN:?Run python -m backend.observability_setup first}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_BASE_URL: ${GROQ_BASE_URL:-https://api.groq.com/openai/v1}
+      HINDSIGHT_API_KEY: ${HINDSIGHT_API_KEY:-}
+      HINDSIGHT_BASE_URL: ${HINDSIGHT_BASE_URL:-https://api.hindsight.ai}
+    depends_on:
+      api-live:
+        condition: service_healthy
+    restart: unless-stopped
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./observability/otel-collector.yaml:/etc/otelcol-contrib/config.yaml:ro
+    environment:
+      TRACELENS_INGEST_ENDPOINT: ${TRACELENS_INGEST_ENDPOINT:?Run python -m backend.observability_setup first}
+      TRACELENS_OTLP_TOKEN: ${TRACELENS_OTLP_TOKEN:?Run python -m backend.observability_setup first}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+      - "8889:8889"
+      - "13133:13133"
+    depends_on:
+      tempo:
+        condition: service_started
+      loki:
+        condition: service_started
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --web.enable-lifecycle
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./observability/prometheus-rules.yml:/etc/prometheus/rules.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "9090:9090"
+    depends_on:
+      otel-collector:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:9090/-/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  alertmanager:
+    image: prom/alertmanager:v0.35.1
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --web.external-url=http://localhost:9093
+    volumes:
+      - ./.local/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager_data:/alertmanager
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "9093:9093"
+    healthcheck:
+      test: ["CMD", "amtool", "check-config", "/etc/alertmanager/alertmanager.yml"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  loki:
+    image: grafana/loki:3.7.8
+    command: ["-config.file=/etc/loki/config.yaml"]
+    volumes:
+      - ./observability/loki.yaml:/etc/loki/config.yaml:ro
+      - loki_data:/loki
+    ports:
+      - "3100:3100"
+    restart: unless-stopped
+
+  tempo:
+    image: grafana/tempo:3.1.0
+    command: ["-config.file=/etc/tempo/config.yaml"]
+    volumes:
+      - ./observability/tempo.yaml:/etc/tempo/config.yaml:ro
+      - tempo_data:/var/tempo
+    ports:
+      - "3200:3200"
+      - "4319:4317"
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:13.3.3
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Run python -m backend.observability_setup first}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    depends_on:
+      prometheus:
+        condition: service_healthy
+      loki:
+        condition: service_started
+      tempo:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+    restart: unless-stopped
+
+  orders-api-otel-demo:
+    profiles: ["live-demo"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["uvicorn", "backend.observability_demo_app:app", "--host", "0.0.0.0", "--port", "8090"]
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${TRACE_LENS_OTLP_ENDPOINT:-http://otel-collector:4318}
+      OTEL_SERVICE_NAME: ${TRACE_LENS_SERVICE_NAME:-svc:orders-api}
+      TRACE_LENS_ORGANIZATION_ID: ${TRACE_LENS_ORGANIZATION_ID:?Run python -m backend.observability_setup first}
+      TRACE_LENS_ENVIRONMENT: ${TRACE_LENS_ENVIRONMENT:-production}
+      TRACE_LENS_REGION: ${TRACE_LENS_REGION:-ap-south-1}
+    ports:
+      - "8090:8090"
+    depends_on:
+      otel-collector:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8090/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  prometheus_data:
+  alertmanager_data:
+  loki_data:
+  tempo_data:
+  grafana_data:

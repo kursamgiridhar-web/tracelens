@@ -1,0 +1,16 @@
+.git
+.env
+.env.*
+!.env.example
+.venv
+.venv-linux
+.pytest_cache
+.ruff_cache
+__pycache__
+*.py[cod]
+.local
+build
+frontend/node_modules
+frontend/dist
+frontend/playwright-report
+frontend/test-results

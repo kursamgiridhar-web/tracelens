@@ -1,0 +1,56 @@
+name: TraceLens CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: tracelens_merge
+          POSTGRES_PASSWORD: ci-local-only
+          POSTGRES_DB: tracelens_merge_test
+        ports:
+          - 127.0.0.1:55434:5432
+        options: >-
+          --health-cmd "pg_isready -U tracelens_merge -d tracelens_merge_test"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://tracelens_merge:ci-local-only@127.0.0.1:55434/tracelens_merge_test
+      AUTH_SECRET: ci-development-secret-change-before-deploy-32chars
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install -e '.[dev]'
+      - run: alembic upgrade head
+      - run: pytest -q backend/tests
+      - run: pytest -q examples/tracelens-e2e-lab/test_lab_safety.py examples/tracelens-e2e-lab/test_compose_safety.py
+      - run: ruff check backend
+      - name: Validate local Lab Compose configuration
+        working-directory: examples/tracelens-e2e-lab
+        run: |
+          python3 lab.py prepare
+          docker compose --project-name tracelens-e2e-lab-ci-${GITHUB_RUN_ID} --env-file .local/lab.env -f docker-compose.yml -f docker-compose.observability.yml config --quiet
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm test -- --run
+      - run: npm run build

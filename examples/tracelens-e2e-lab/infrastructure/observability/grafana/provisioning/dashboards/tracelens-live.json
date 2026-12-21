@@ -1,0 +1,61 @@
+{
+  "id": null,
+  "uid": "tracelens-live",
+  "title": "TraceLens · Live Service Signals",
+  "tags": ["tracelens", "sre", "observability"],
+  "timezone": "browser",
+  "schemaVersion": 41,
+  "version": 1,
+  "refresh": "5s",
+  "time": { "from": "now-30m", "to": "now" },
+  "templating": {
+    "list": [
+      { "name": "organization_id", "label": "Organization", "type": "textbox", "current": { "text": "", "value": "" }, "hide": 0 },
+      { "name": "service", "label": "Service", "type": "textbox", "current": { "text": "svc:orders-api", "value": "svc:orders-api" }, "hide": 0 },
+      { "name": "environment", "label": "Environment", "type": "textbox", "current": { "text": "production", "value": "production" }, "hide": 0 },
+      { "name": "region", "label": "Region", "type": "textbox", "current": { "text": "ap-south-1", "value": "ap-south-1" }, "hide": 0 }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Request rate by outcome",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 9, "w": 12, "x": 0, "y": 0 },
+      "targets": [{ "refId": "A", "expr": "sum by (outcome) (rate(http_server_request_total{tracelens_organization_id=\"$organization_id\",service_name=\"$service\",deployment_environment_name=\"$environment\",cloud_region=\"$region\"}[5m]))", "legendFormat": "{{outcome}}" }],
+      "fieldConfig": { "defaults": { "unit": "reqps", "color": { "mode": "palette-classic" }, "custom": { "drawStyle": "line", "lineInterpolation": "smooth", "lineWidth": 2, "fillOpacity": 12, "showPoints": "never" } }, "overrides": [] },
+      "options": { "legend": { "showLegend": true, "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi", "sort": "desc" } }
+    },
+    {
+      "id": 2,
+      "title": "Request latency · p95",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 9, "w": 12, "x": 12, "y": 0 },
+      "targets": [{ "refId": "A", "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{tracelens_organization_id=\"$organization_id\",service_name=\"$service\",deployment_environment_name=\"$environment\",cloud_region=\"$region\"}[5m])))", "legendFormat": "p95" }],
+      "fieldConfig": { "defaults": { "unit": "s", "color": { "mode": "palette-classic" }, "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 12, "showPoints": "never" } }, "overrides": [] },
+      "options": { "legend": { "showLegend": false }, "tooltip": { "mode": "single" } }
+    },
+    {
+      "id": 3,
+      "title": "Correlated application logs",
+      "type": "logs",
+      "datasource": { "type": "loki", "uid": "loki" },
+      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 9 },
+      "targets": [{ "refId": "A", "expr": "{tracelens_organization_id=\"$organization_id\",service_name=\"$service\",deployment_environment_name=\"$environment\",cloud_region=\"$region\"}", "queryType": "range" }],
+      "options": { "showTime": true, "showLabels": true, "showCommonLabels": false, "wrapLogMessage": true, "sortOrder": "Descending" }
+    },
+    {
+      "id": 4,
+      "title": "Recent service traces",
+      "type": "traces",
+      "datasource": { "type": "tempo", "uid": "tempo" },
+      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 19 },
+      "targets": [{ "refId": "A", "queryType": "traceqlSearch", "query": "{ resource.service.name = \"$service\" && resource.tracelens.organization.id = \"$organization_id\" && resource.deployment.environment.name = \"$environment\" && resource.cloud.region = \"$region\" }", "limit": 50 }],
+      "options": { "showServiceName": true, "showSpanName": true, "showStatus": true, "showDuration": true }
+    }
+  ],
+  "annotations": { "list": [] },
+  "links": []
+}

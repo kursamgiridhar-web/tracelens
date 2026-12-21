@@ -1,0 +1,135 @@
+services:
+  orders-postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${LAB_DB_USER:?run scripts/lab.py prepare}
+      POSTGRES_PASSWORD: ${LAB_DB_PASSWORD:?run scripts/lab.py prepare}
+      POSTGRES_DB: lab
+    ports:
+      - "127.0.0.1:55433:5432"
+    volumes:
+      - orders_lab_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d lab"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  api-postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: tracelens_lab
+      POSTGRES_PASSWORD: ${APP_DB_PASSWORD:?run scripts/lab.py prepare}
+      POSTGRES_DB: tracelens_lab
+    volumes:
+      - api_lab_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d tracelens_lab"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  pgbouncer:
+    image: edoburu/pgbouncer:latest@sha256:60da975e9d47dd4785df5f855ee803dd54a185cc9509a6c81497b18756cabc08
+    environment:
+      LAB_DB_USER: ${LAB_DB_USER:?run scripts/lab.py prepare}
+      LAB_DB_PASSWORD: ${LAB_DB_PASSWORD:?run scripts/lab.py prepare}
+    volumes:
+      - ./infrastructure/pgbouncer/pgbouncer.ini:/etc/pgbouncer/pgbouncer.ini:ro
+      - ./infrastructure/pgbouncer/start.sh:/lab-start.sh:ro
+    entrypoint: ["/bin/sh", "/lab-start.sh"]
+    depends_on:
+      orders-postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:16432:6432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 6432 -U $${LAB_DB_USER} -d lab"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    restart: unless-stopped
+
+  tracelens-api:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    environment:
+      APP_ENV: development
+      DATABASE_URL: postgresql+psycopg://tracelens_lab:${APP_DB_PASSWORD:?run scripts/lab.py prepare}@api-postgres:5432/tracelens_lab
+      AUTH_SECRET: ${LAB_AUTH_SECRET:?run scripts/lab.py prepare}
+      CORS_ORIGINS: http://127.0.0.1:5173,http://localhost:5173
+      TELEMETRY_MODE: synthetic
+      GRAFANA_URL: http://127.0.0.1:13000
+    depends_on:
+      api-postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:18002:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  orders-api:
+    build: .
+    command: ["uvicorn", "app:app", "--app-dir", "applications/orders-api", "--host", "0.0.0.0", "--port", "8091"]
+    environment:
+      LAB_DB_USER: ${LAB_DB_USER:?run scripts/lab.py prepare}
+      LAB_DB_PASSWORD: ${LAB_DB_PASSWORD:?run scripts/lab.py prepare}
+      ORDERS_FAIL_MODE: "false"
+      OTEL_COLLECTOR_OTLP_ENDPOINT: http://otel-collector:4318
+      TRACE_LENS_OTLP_ENDPOINT: http://tracelens-api:8000/api/v1/otlp
+      TRACE_LENS_OTLP_CREDENTIAL: ${LAB_ORDERS_OTLP_CREDENTIAL:?run lab.py provision}
+      SERVICE_VERSION: 1.0.0
+      DEPLOYMENT_ENVIRONMENT: development
+    env_file:
+      - ./.local/lab.env
+    depends_on:
+      orders-postgres:
+        condition: service_healthy
+      tracelens-api:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+    ports:
+      - "127.0.0.1:18091:8091"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8091/ready')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  legacy-worker:
+    build: .
+    command: ["python", "applications/legacy-worker/worker.py"]
+    environment:
+      LAB_DB_USER: ${LAB_DB_USER:?run scripts/lab.py prepare}
+      LAB_DB_PASSWORD: ${LAB_DB_PASSWORD:?run scripts/lab.py prepare}
+      POLL_SECONDS: 5
+      OTEL_COLLECTOR_OTLP_ENDPOINT: http://otel-collector:4318
+      TRACE_LENS_OTLP_ENDPOINT: http://tracelens-api:8000/api/v1/otlp
+      TRACE_LENS_OTLP_CREDENTIAL: ${LAB_WORKER_OTLP_CREDENTIAL:?run lab.py provision}
+      SERVICE_VERSION: 1.0.0
+      DEPLOYMENT_ENVIRONMENT: development
+    env_file:
+      - ./.local/lab.env
+    depends_on:
+      orders-postgres:
+        condition: service_healthy
+      tracelens-api:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+    restart: unless-stopped
+
+volumes:
+  orders_lab_pgdata:
+    name: tracelens_combined_e2e_lab_orders_pgdata_${LAB_VOLUME_SUFFIX:-local}
+  api_lab_pgdata:
+    name: tracelens_combined_e2e_lab_api_pgdata_${LAB_VOLUME_SUFFIX:-local}

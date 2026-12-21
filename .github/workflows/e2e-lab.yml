@@ -1,0 +1,44 @@
+name: TraceLens E2E Lab (ephemeral CI only)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "examples/tracelens-e2e-lab/**"
+      - ".github/workflows/e2e-lab.yml"
+  pull_request:
+    paths:
+      - "examples/tracelens-e2e-lab/**"
+      - ".github/workflows/e2e-lab.yml"
+
+jobs:
+  local-lab-smoke:
+    runs-on: ubuntu-latest
+    env:
+      LAB_COMPOSE_PROJECT: tracelens-e2e-lab-ci-${{ github.run_id }}
+      LAB_VOLUME_SUFFIX: ci${{ github.run_id }}
+      TRACE_LENS_API_URL: http://127.0.0.1:18002
+      LAB_DATABASE_URL: postgresql://lab:local-lab-only@postgres:5432/lab
+      TRACELENS_LAB_ORG_NAME: TraceLens CI Lab
+      TRACELENS_LAB_ORG_SLUG: tracelens-ci-lab
+      TRACELENS_LAB_EMAIL: lab-ci@example.invalid
+      TRACELENS_LAB_PASSWORD: synthetic-ci-password-not-a-secret-2026
+    defaults:
+      run:
+        working-directory: examples/tracelens-e2e-lab
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python3 lab.py prepare
+      - run: sh ./start_lab.sh
+      - run: python3 lab.py provision --register --non-interactive
+      - run: sh ./start_lab.sh
+      - run: python3 verify_lab.py
+      - name: Stop and remove only this ephemeral CI Lab
+        if: always()
+        run: |
+          case "$LAB_COMPOSE_PROJECT" in tracelens-e2e-lab-ci-[0-9]*) ;; *) echo "Refusing cleanup outside the ephemeral CI project."; exit 2;; esac
+          case "$LAB_VOLUME_SUFFIX" in ci[0-9]*) ;; *) echo "Refusing cleanup outside CI-owned Lab volumes."; exit 2;; esac
+          docker compose --project-name "$LAB_COMPOSE_PROJECT" --env-file .local/lab.env -f docker-compose.yml -f docker-compose.observability.yml down --volumes --remove-orphans
