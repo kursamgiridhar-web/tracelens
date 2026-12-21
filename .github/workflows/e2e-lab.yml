@@ -21,7 +21,7 @@ jobs:
       LAB_DATABASE_URL: postgresql://lab:local-lab-only@postgres:5432/lab
       TRACELENS_LAB_ORG_NAME: TraceLens CI Lab
       TRACELENS_LAB_ORG_SLUG: tracelens-ci-lab
-      TRACELENS_LAB_EMAIL: lab-ci@example.invalid
+      TRACELENS_LAB_EMAIL: lab-ci@example.com
       TRACELENS_LAB_PASSWORD: synthetic-ci-password-not-a-secret-2026
     defaults:
       run:
@@ -41,4 +41,6 @@ jobs:
         run: |
           case "$LAB_COMPOSE_PROJECT" in tracelens-e2e-lab-ci-[0-9]*) ;; *) echo "Refusing cleanup outside the ephemeral CI project."; exit 2;; esac
           case "$LAB_VOLUME_SUFFIX" in ci[0-9]*) ;; *) echo "Refusing cleanup outside CI-owned Lab volumes."; exit 2;; esac
+          LAB_ORDERS_OTLP_CREDENTIAL=cleanup-only-unused \
+          LAB_WORKER_OTLP_CREDENTIAL=cleanup-only-unused \
           docker compose --project-name "$LAB_COMPOSE_PROJECT" --env-file .local/lab.env -f docker-compose.yml -f docker-compose.observability.yml down --volumes --remove-orphans
