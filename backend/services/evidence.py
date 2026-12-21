@@ -2,8 +2,9 @@
 
 import hashlib
 import json
+from collections.abc import Mapping
 from datetime import datetime, timezone
-from typing import Any, Mapping
+from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -56,10 +57,9 @@ def is_trusted_provider_evidence(
             or observed_at.tzinfo is None or verified_at.tzinfo is None
             or recorded_at.tzinfo is None or verified_at < observed_at):
         return False
-    if known_at is not None:
-        if known_at.tzinfo is None or recorded_at > known_at or verified_at > known_at:
-            return False
-    return True
+    return known_at is None or (
+        known_at.tzinfo is not None and recorded_at <= known_at and verified_at <= known_at
+    )
 
 
 def evidence_source_identity(evidence: EvidenceRecord | Mapping[str, Any]) -> str | None:

@@ -6,7 +6,6 @@ import pytest
 from backend.models import AssumptionSource, EvidenceRecord, User
 from backend.security import hash_password
 
-
 PASSWORD = "project-access-test-password-42"
 
 

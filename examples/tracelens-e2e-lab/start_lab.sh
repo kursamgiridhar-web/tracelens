@@ -13,6 +13,11 @@ compose() {
 }
 if ! grep -q '^LAB_ORDERS_OTLP_CREDENTIAL=.' .local/lab.env \
   || ! grep -q '^LAB_WORKER_OTLP_CREDENTIAL=.' .local/lab.env; then
+  # Compose interpolates the full project even for a subset of services. These
+  # bootstrap-only values satisfy interpolation for services that are not
+  # started; real synthetic_lab credentials are provisioned before full startup.
+  LAB_ORDERS_OTLP_CREDENTIAL=bootstrap-only-unused \
+  LAB_WORKER_OTLP_CREDENTIAL=bootstrap-only-unused \
   compose up -d --build orders-postgres api-postgres pgbouncer tracelens-api
   attempt=0
   until python3 -c 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:18002/api/v1/health", timeout=2)' 2>/dev/null; do

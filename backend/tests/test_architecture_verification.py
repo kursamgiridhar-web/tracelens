@@ -78,7 +78,7 @@ def test_legacy_synthetic_architecture_event_is_not_reconstructed_as_production_
         path="db.mode", value="previously_verified",
     )
     with sessions() as db:
-        component = db.get(Component, UUID(component_id))
+        assert db.get(Component, UUID(component_id)) is not None
         evidence = record_untrusted_evidence(
             db, organization_id=UUID(org["id"]), component_id=UUID(component_id),
             provider="legacy-demo", source_ref="fixture://legacy-synthetic-state",

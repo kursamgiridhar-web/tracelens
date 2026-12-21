@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
@@ -7,16 +7,26 @@ from pydantic import ValidationError
 from sqlalchemy import func, select
 
 from backend.models import (
-    ArchitectureEvent, AssumptionLifecycleEvent, Component, EvidenceRecord, Incident,
-    IncidentOutcome, InvestigationRun, OperationalAssumption, Project, ProjectMembership, User,
+    ArchitectureEvent,
+    AssumptionLifecycleEvent,
+    Component,
+    EvidenceRecord,
+    Incident,
+    IncidentOutcome,
+    InvestigationRun,
+    OperationalAssumption,
+    ProjectMembership,
+    User,
     VerificationResult,
 )
-from backend.security import hash_password
 from backend.schemas import SimulationInvestigationCreate
+from backend.security import hash_password
 from backend.services import investigation as investigation_service
 from backend.services.evidence import record_untrusted_evidence
 from backend.services.simulation import (
-    SCENARIOS, ResolvedSimulation, build_simulation_evidence,
+    SCENARIOS,
+    ResolvedSimulation,
+    build_simulation_evidence,
 )
 
 PASSWORD = "simulation-test-password-42"
@@ -178,7 +188,7 @@ def _create_project(client, headers, slug):
 def _create_cross_project_engineer(client, sessions, owner_email, organization_id, project, slug):
     email = f"outside-{uuid4().hex[:8]}@example.com"
     with sessions() as db:
-        owner = db.scalar(select(User).where(User.email == owner_email))
+        assert db.scalar(select(User).where(User.email == owner_email)) is not None
         db.add(User(organization_id=UUID(organization_id), email=email,
                     password_hash=hash_password(PASSWORD), role="member"))
         db.flush()
