@@ -37,7 +37,7 @@ jobs:
         working-directory: examples/tracelens-e2e-lab
         run: |
           env -u DATABASE_URL python3 lab.py prepare
-          env -u DATABASE_URL docker compose --project-name tracelens-e2e-lab-ci-${GITHUB_RUN_ID} --env-file .local/lab.env -f docker-compose.yml -f docker-compose.observability.yml config --quiet
+          env -u DATABASE_URL LAB_ORDERS_OTLP_CREDENTIAL=compose-validation-unused LAB_WORKER_OTLP_CREDENTIAL=compose-validation-unused docker compose --project-name tracelens-e2e-lab-ci-${GITHUB_RUN_ID} --env-file .local/lab.env -f docker-compose.yml -f docker-compose.observability.yml config --quiet
 
   frontend:
     runs-on: ubuntu-latest
